@@ -1,0 +1,35 @@
+# iBot 配置文件 - 从本文件复制为 config.yaml 后修改
+# 不要直接修改本文件 (会被 git 跟踪)
+
+llm:
+  backend: deepseek  # deepseek | llama_cpp
+  deepseek:
+    api_key: "sk-your-api-key-here"
+    base_url: "https://api.deepseek.com"
+    model: "deepseek-chat"
+    system_prompt: "你是一个简短、精炼的中文助手，每次回答一句话或两句话。你的名字是iBot，是一个桌宠机器人"
+  llama_cpp:
+    base_url: "http://localhost:8080"
+    model: "default"
+    timeout: 30
+
+stt:
+  provider: google  # azure | google
+  timeout: 5
+  device_index: null
+  azure:
+    key: "your-azure-key-here"
+    region: "eastasia"
+    language: "zh-CN"
+  google:
+    language: "zh-CN"
+
+tts:
+  voice: "zh-CN-XiaoxiaoNeural"
+  rate: "+50%"
+
+arduino:
+  enabled: true
+  port: "auto"
+  baud: 9600
+  scan_range: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
