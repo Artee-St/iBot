@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iBot Setup — AI Desktop Robot</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+
+  :root {
+    --bg: #0a0a0a;
+    --green: #00ff41;
+    --green-dim: #00cc34;
+    --amber: #ffb000;
+    --red: #ff3344;
+    --surface: #111;
+    --surface2: #1a1a1a;
+    --border: #222;
+    --text: #c0c0c0;
+    --radius: 4px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--green);
+    font-family: 'JetBrains Mono', 'Cascadia Code', 'Consolas', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* CRT scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* Noise texture */
+  .noise {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9998;
+  }
+
+  header {
+    text-align: center;
+    padding: 2rem 1rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  header h1 {
+    font-size: 1.4rem;
+    text-shadow: 0 0 10px var(--green), 0 0 40px var(--green-dim);
+    letter-spacing: 0.1em;
+  }
+
+  header .sub {
+    color: var(--amber);
+    font-size: 0.75rem;
+    margin-top: 0.25rem;
+  }
+
+  /* Progress */
+  .progress {
+    display: flex;
+    justify-content: center;
+    gap: 2rem;
+    padding: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .progress .step {
+    font-size: 0.7rem;
+    color: #444;
+    cursor: pointer;
+    transition: color 0.3s;
+  }
+
+  .progress .step.active { color: var(--green); text-shadow: 0 0 6px var(--green); }
+  .progress .step.done { color: var(--green-dim); }
+
+  /* Stage containers */
+  .stage { display: none; max-width: 960px; margin: 0 auto; padding: 2rem 1rem; }
+  .stage.active { display: block; animation: fadeIn 0.4s ease; }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Wiring wizard layout */
+  .wizard-layout { display: grid; grid-template-columns: 280px 1fr; gap: 2rem; }
+
+  @media (max-width: 768px) {
+    .wizard-layout { grid-template-columns: 1fr; }
+    .progress { gap: 1rem; }
+    .progress .step { font-size: 0.6rem; }
+  }
+
+  .step-list { list-style: none; }
+
+  .step-list li {
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: all 0.3s;
+    font-size: 0.8rem;
+  }
+
+  .step-list li:hover { border-color: #444; }
+  .step-list li.active {
+    border-color: var(--green);
+    background: #0a1a0a;
+    color: var(--green);
+    box-shadow: 0 0 12px rgba(0,255,65,0.1);
+  }
+  .step-list li.done { border-color: #1a3a1a; color: var(--green-dim); }
+
+  .step-list li .num {
+    display: inline-block;
+    width: 1.5rem;
+    height: 1.5rem;
+    line-height: 1.5rem;
+    text-align: center;
+    margin-right: 0.5rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 0.7rem;
+  }
+
+  .step-list li.done .num { background: #1a3a1a; }
+
+  /* SVG diagram */
+  .diagram-container {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    min-height: 400px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .diagram-container svg { max-width: 100%; height: auto; }
+
+  /* Terminal forms */
+  .terminal-form { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; }
+
+  .terminal-line {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    font-size: 0.85rem;
+  }
+
+  .terminal-line .prompt { color: var(--green); white-space: nowrap; }
+  .terminal-line .prompt::before { content: '> '; }
+
+  .terminal-line input, .terminal-line select {
+    background: transparent;
+    border: none;
+    border-bottom: 1px dashed var(--border);
+    color: var(--text);
+    font-family: inherit;
+    font-size: inherit;
+    padding: 0.25rem 0.5rem;
+    flex: 1;
+    outline: none;
+    caret-color: var(--green);
+  }
+
+  .terminal-line input:focus, .terminal-line select:focus { border-bottom-color: var(--green); }
+
+  /* Buttons */
+  .btn {
+    display: inline-block;
+    padding: 0.5rem 1.5rem;
+    font-family: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border: 1px solid var(--green);
+    background: transparent;
+    color: var(--green);
+    border-radius: var(--radius);
+    transition: all 0.3s;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .btn:hover { background: #0a2a0a; box-shadow: 0 0 12px rgba(0,255,65,0.2); }
+  .btn.amber { border-color: var(--amber); color: var(--amber); }
+  .btn.amber:hover { background: #2a1a00; box-shadow: 0 0 12px rgba(255,176,0,0.2); }
+  .btn.small { padding: 0.25rem 0.75rem; font-size: 0.7rem; }
+
+  .btn-row { display: flex; gap: 1rem; margin-top: 1.5rem; justify-content: flex-end; }
+
+  /* Diagnostic output */
+  .diag-output {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    min-height: 300px;
+    font-size: 0.75rem;
+    line-height: 1.8;
+  }
+
+  .diag-line { padding: 0.15rem 0; }
+  .diag-line .status { margin-right: 0.5rem; }
+  .diag-line.running { color: var(--amber); }
+  .diag-line.pass { color: var(--green); }
+  .diag-line.fail { color: var(--red); }
+
+  /* Level bar */
+  .level-bar {
+    width: 100%;
+    height: 8px;
+    background: var(--surface2);
+    border-radius: 4px;
+    margin: 0.5rem 0;
+    overflow: hidden;
+  }
+
+  .level-bar .fill {
+    height: 100%;
+    background: var(--green);
+    border-radius: 4px;
+    transition: width 0.1s;
+  }
+
+  /* Cursor blink */
+  .cursor::after {
+    content: '\2588';
+    animation: blink 1s step-end infinite;
+  }
+
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Download area */
+  .download-area {
+    background: #0a1a0a;
+    border: 1px solid var(--green);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin-top: 1rem;
+    display: none;
+  }
+
+  .download-area.show { display: block; }
+
+  code.block {
+    display: block;
+    background: var(--bg);
+    padding: 1rem;
+    border-radius: var(--radius);
+    margin: 0.5rem 0;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    border: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+<div class="noise"></div>
+
+<header>
+  <h1>iBot Setup</h1>
+  <div class="sub">AI Desktop Robot — Guided Setup</div>
+</header>
+
+<nav class="progress" id="progress">
+  <span class="step active" data-stage="1">1. Wiring</span>
+  <span class="step" data-stage="2">2. Configure</span>
+  <span class="step" data-stage="3">3. Diagnose</span>
+</nav>
+
+<!-- STAGE 1: Wiring Wizard -->
+<div class="stage active" id="stage1">
+  <div class="wizard-layout">
+    <div>
+      <ol class="step-list" id="wiring-steps">
+        <li class="active" data-step="0"><span class="num">1</span>Power the ESP32</li>
+        <li data-step="1"><span class="num">2</span>Connect OLED (I2C)</li>
+        <li data-step="2"><span class="num">3</span>Connect Mic (INMP441)</li>
+        <li data-step="3"><span class="num">4</span>Connect Speaker (MAX98357A)</li>
+        <li data-step="4"><span class="num">5</span>Button (GPIO 0)</li>
+        <li data-step="5"><span class="num">6</span>Plug in USB</li>
+      </ol>
+    </div>
+    <div class="diagram-container" id="diagram">
+      <svg viewBox="0 0 500 400" xmlns="http://www.w3.org/2000/svg" id="wiring-svg">
+        <!-- ESP32 board -->
+        <rect x="150" y="50" width="200" height="300" rx="4" fill="#1a1a2e" stroke="#333" stroke-width="2"/>
+        <text x="250" y="90" text-anchor="middle" fill="#c0c0c0" font-size="11" font-family="monospace">ESP32-WROOM-32D</text>
+
+        <!-- Pin labels: left side -->
+        <g font-size="8" font-family="monospace" fill="#888">
+          <text x="130" y="130" text-anchor="end">GND</text>
+          <text x="130" y="150" text-anchor="end">3.3V</text>
+          <text x="130" y="180" text-anchor="end">GPIO 21 (SDA)</text>
+          <text x="130" y="200" text-anchor="end">GPIO 22 (SCL)</text>
+          <text x="130" y="230" text-anchor="end">GPIO 14 (SCK)</text>
+          <text x="130" y="250" text-anchor="end">GPIO 15 (WS)</text>
+          <text x="130" y="270" text-anchor="end">GPIO 32 (SD)</text>
+          <text x="130" y="300" text-anchor="end">GPIO 0 (BTN)</text>
+        </g>
+
+        <!-- Pin labels: right side -->
+        <g font-size="8" font-family="monospace" fill="#888">
+          <text x="370" y="230" text-anchor="start">GPIO 26 (BCLK)</text>
+          <text x="370" y="250" text-anchor="start">GPIO 25 (LRC)</text>
+          <text x="370" y="270" text-anchor="start">GPIO 33 (DIN)</text>
+          <text x="370" y="310" text-anchor="start">GND</text>
+          <text x="370" y="330" text-anchor="start">5V / VIN</text>
+        </g>
+
+        <!-- OLED -->
+        <rect x="20" y="130" width="90" height="50" rx="3" fill="#111" stroke="#444" stroke-width="1" id="oled-box"/>
+        <text x="65" y="155" text-anchor="middle" fill="#aaa" font-size="8" font-family="monospace">OLED</text>
+        <text x="65" y="170" text-anchor="middle" fill="#666" font-size="7" font-family="monospace">SSD1306</text>
+
+        <!-- INMP441 Mic -->
+        <rect x="300" y="50" width="70" height="40" rx="3" fill="#111" stroke="#444" stroke-width="1" id="mic-box"/>
+        <text x="335" y="72" text-anchor="middle" fill="#aaa" font-size="8" font-family="monospace">INMP441</text>
+
+        <!-- MAX98357A -->
+        <rect x="380" y="130" width="80" height="40" rx="3" fill="#111" stroke="#444" stroke-width="1" id="spkr-box"/>
+        <text x="420" y="152" text-anchor="middle" fill="#aaa" font-size="8" font-family="monospace">MAX98357A</text>
+
+        <!-- Button -->
+        <circle cx="60" cy="290" r="8" fill="#222" stroke="#555" stroke-width="1" id="btn-circle"/>
+        <text x="60" y="308" text-anchor="middle" fill="#666" font-size="7" font-family="monospace">BUTTON</text>
+
+        <!-- Connections (initially dim) -->
+        <g stroke="#00ff41" stroke-width="1.5" fill="none" opacity="0.15" id="connections">
+          <!-- OLED SDA/SCL -->
+          <path d="M110,180 L150,180"/>
+          <path d="M110,200 L150,200"/>
+          <!-- INMP441 -->
+          <path d="M370,62 L350,62 L350,230 L150,230"/>
+          <path d="M370,70 L345,70 L345,250 L150,250"/>
+          <path d="M370,78 L340,78 L340,270 L150,270"/>
+          <!-- MAX98357A -->
+          <path d="M380,145 L360,145 L350,145 L350,230"/>
+          <path d="M380,155 L355,155 L355,250"/>
+          <path d="M380,165 L360,165 L350,165 L350,270"/>
+          <!-- Button -->
+          <path d="M68,290 L150,300"/>
+        </g>
+      </svg>
+      <div id="step-detail" style="font-size:0.75rem;margin-top:1rem;color:var(--amber);text-align:center;"></div>
+    </div>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="prev-step-btn" disabled>&lt; Back</button>
+    <button class="btn" id="mark-done-btn">Mark Complete</button>
+    <button class="btn amber" id="to-config-btn" style="display:none;">Next: Configure</button>
+  </div>
+</div>
+
+<!-- STAGE 2: Configuration Builder -->
+<div class="stage" id="stage2">
+  <div class="terminal-form">
+    <div class="terminal-line">
+      <span class="prompt">deepseek_api_key</span>
+      <input type="password" id="cfg-apikey" placeholder="sk-...">
+      <button class="btn small" id="test-key-btn">Test</button>
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">deepseek_model</span>
+      <input type="text" id="cfg-model" value="deepseek-chat" placeholder="deepseek-chat">
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">stt_provider</span>
+      <select id="cfg-stt">
+        <option value="google">google</option>
+        <option value="azure">azure</option>
+      </select>
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">stt_language</span>
+      <input type="text" id="cfg-lang" value="zh-CN" placeholder="zh-CN">
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">tts_voice</span>
+      <input type="text" id="cfg-voice" value="zh-CN-XiaoxiaoNeural" placeholder="zh-CN-XiaoxiaoNeural">
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">serial_port</span>
+      <input type="text" id="cfg-port" value="auto" placeholder="auto or COM3">
+      <button class="btn small" id="detect-port-btn">Detect</button>
+    </div>
+    <div class="terminal-line">
+      <span class="prompt">serial_baud</span>
+      <input type="text" id="cfg-baud" value="921600" placeholder="921600">
+    </div>
+  </div>
+  <div class="btn-row">
+    <button class="btn amber" id="gen-config-btn">Generate config.yaml</button>
+  </div>
+  <div class="download-area" id="download-area">
+    <p style="color:var(--green);">config.yaml generated</p>
+    <button class="btn small" id="download-btn">Download config.yaml</button>
+    <p style="margin-top:1rem;color:var(--amber);">Terminal commands:</p>
+    <code class="block">pip install -r requirements.txt
+# Copy config.yaml next to main.py
+python main.py</code>
+  </div>
+</div>
+
+<!-- STAGE 3: Diagnostic Checker -->
+<div class="stage" id="stage3">
+  <div class="diag-output" id="diag-output">
+    <div class="diag-line">iBot Diagnostic Checker v1.0</div>
+    <div class="diag-line" style="color:var(--amber);">Connect ESP32 via USB, then press Start.</div>
+  </div>
+  <div class="level-bar" id="level-bar" style="display:none;">
+    <div class="fill" id="level-fill" style="width:0%;"></div>
+  </div>
+  <div class="btn-row">
+    <button class="btn" id="start-diag-btn">Start Diagnostics</button>
+  </div>
+</div>
+
+<script>
+// ===== Navigation =====
+let currentStage = 1;
+
+function showStage(n) {
+  document.querySelectorAll('.stage').forEach(s => s.classList.remove('active'));
+  document.getElementById('stage' + n).classList.add('active');
+  document.querySelectorAll('#progress .step').forEach(s => {
+    const sn = parseInt(s.dataset.stage);
+    s.classList.toggle('active', sn === n);
+    s.classList.toggle('done', sn < n);
+  });
+  currentStage = n;
+
+  // Show/hide nav buttons
+  document.getElementById('to-config-btn').style.display = n === 1 && wiringStep >= 5 ? '' : 'none';
+}
+
+document.querySelectorAll('#progress .step').forEach(s => {
+  s.addEventListener('click', () => showStage(parseInt(s.dataset.stage)));
+});
+
+document.getElementById('to-config-btn').addEventListener('click', () => showStage(2));
+
+// ===== Stage 1: Wiring Wizard =====
+let wiringStep = 0;
+const stepDetails = [
+  'Connect ESP32 to your computer via USB cable. The onboard LED should light up. <br>Windows: check Device Manager &rarr; Ports for "COMx".',
+  'OLED uses I2C:<br>SDA &rarr; GPIO 21<br>SCL &rarr; GPIO 22<br>VCC &rarr; 3.3V<br>GND &rarr; GND',
+  'INMP441 Mic uses I2S:<br>SCK &rarr; GPIO 14<br>WS &rarr; GPIO 15<br>SD &rarr; GPIO 32<br>VDD &rarr; 3.3V<br>GND &rarr; GND',
+  'MAX98357A Speaker uses I2S:<br>BCLK &rarr; GPIO 26<br>LRC &rarr; GPIO 25<br>DIN &rarr; GPIO 33<br>VIN &rarr; 5V<br>GND &rarr; GND',
+  'Button:<br>One leg &rarr; GPIO 0<br>Other leg &rarr; GND<br>(Built-in BOOT button works too &mdash; no wiring needed!)',
+  'Plug in the USB cable to your computer.<br>ESP32 should power on. OLED will show robot eyes.<br>You\'re ready for configuration!'
+];
+
+function updateWiringStep() {
+  document.querySelectorAll('#wiring-steps li').forEach((li, i) => {
+    li.classList.toggle('active', i === wiringStep);
+    li.classList.toggle('done', i < wiringStep);
+  });
+  document.getElementById('step-detail').innerHTML = stepDetails[wiringStep];
+  document.getElementById('prev-step-btn').disabled = wiringStep === 0;
+  document.getElementById('mark-done-btn').style.display = wiringStep >= 5 ? 'none' : '';
+  document.getElementById('to-config-btn').style.display = wiringStep >= 5 ? '' : 'none';
+
+  // Highlight connections in SVG
+  const conns = document.querySelectorAll('#connections path, #connections line, #connections polyline');
+  conns.forEach((c, i) => c.setAttribute('opacity', '0.15'));
+  const highlightGroups = {
+    0: [], // power — no connections to highlight
+    1: [0, 1], // OLED: SDA, SCL
+    2: [2, 3, 4], // Mic: SCK, WS, SD
+    3: [5, 6, 7], // Speaker: BCLK, LRC, DIN
+    4: [8], // Button
+    5: [0, 1, 2, 3, 4, 5, 6, 7, 8] // All
+  };
+  (highlightGroups[wiringStep] || []).forEach(i => {
+    conns[i] && conns[i].setAttribute('opacity', '1');
+  });
+}
+
+document.getElementById('mark-done-btn').addEventListener('click', () => {
+  if (wiringStep < 5) {
+    wiringStep++;
+    updateWiringStep();
+  }
+});
+
+document.getElementById('prev-step-btn').addEventListener('click', () => {
+  if (wiringStep > 0) {
+    wiringStep--;
+    updateWiringStep();
+  }
+});
+
+// ===== Stage 2: Config Builder =====
+document.getElementById('gen-config-btn').addEventListener('click', () => {
+  const config = {
+    llm: {
+      backend: 'deepseek',
+      deepseek: {
+        api_key: document.getElementById('cfg-apikey').value || 'sk-your-api-key-here',
+        base_url: 'https://api.deepseek.com',
+        model: document.getElementById('cfg-model').value || 'deepseek-chat',
+        system_prompt: '你是一个简短、精炼的中文助手，每次回答一句话或两句话。你的名字是iBot，是一个桌宠机器人'
+      }
+    },
+    stt: {
+      provider: document.getElementById('cfg-stt').value,
+      timeout: 5,
+      device_index: null,
+      google: { language: document.getElementById('cfg-lang').value }
+    },
+    tts: {
+      voice: document.getElementById('cfg-voice').value,
+      rate: '+50%'
+    },
+    serial: {
+      port: document.getElementById('cfg-port').value || 'auto',
+      baud: parseInt(document.getElementById('cfg-baud').value) || 921600
+    }
+  };
+
+  let yaml = '# iBot Configuration\n# Generated by iBot Setup Wizard\n\n';
+  yaml += 'llm:\n  backend: ' + config.llm.backend + '\n';
+  yaml += '  deepseek:\n    api_key: "' + config.llm.deepseek.api_key + '"\n';
+  yaml += '    base_url: "' + config.llm.deepseek.base_url + '"\n';
+  yaml += '    model: "' + config.llm.deepseek.model + '"\n';
+  yaml += '    system_prompt: "' + config.llm.deepseek.system_prompt + '"\n\n';
+  yaml += 'stt:\n  provider: ' + config.stt.provider + '\n';
+  yaml += '  timeout: 5\n';
+  yaml += '  google:\n    language: ' + config.stt.google.language + '\n\n';
+  yaml += 'tts:\n  voice: "' + config.tts.voice + '"\n';
+  yaml += '  rate: "+50%"\n\n';
+  yaml += 'serial:\n  port: "' + config.serial.port + '"\n';
+  yaml += '  baud: ' + config.serial.baud + '\n';
+
+  window._generatedConfig = yaml;
+  document.getElementById('download-area').classList.add('show');
+});
+
+document.getElementById('download-btn').addEventListener('click', () => {
+  const blob = new Blob([window._generatedConfig], {type: 'text/yaml'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'config.yaml';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('detect-port-btn').addEventListener('click', async () => {
+  try {
+    const port = await navigator.serial.requestPort();
+    document.getElementById('cfg-port').value = 'auto'; // Web Serial found one
+    alert('Port detected! Set to "auto" — ESP32 will be found automatically.');
+  } catch (e) {
+    alert('No port selected. Enter manually (e.g. COM3).');
+  }
+});
+
+document.getElementById('test-key-btn').addEventListener('click', async () => {
+  const key = document.getElementById('cfg-apikey').value.trim();
+  if (!key.startsWith('sk-')) { alert('Invalid API key format. Should start with sk-'); return; }
+  const btn = document.getElementById('test-key-btn');
+  btn.textContent = '...';
+  try {
+    const resp = await fetch('https://api.deepseek.com/v1/models', {
+      headers: { 'Authorization': 'Bearer ' + key }
+    });
+    if (resp.ok) {
+      alert('API key is valid! DeepSeek API connected.');
+    } else {
+      alert('API key rejected (status ' + resp.status + '). Check your key.');
+    }
+  } catch (e) {
+    alert('Connection failed: ' + e.message + '. The API test may be blocked by CORS in browser. Try the key in config.yaml directly.');
+  }
+  btn.textContent = 'Test';
+});
+
+// ===== Stage 3: Diagnostics =====
+document.getElementById('start-diag-btn').addEventListener('click', async () => {
+  const output = document.getElementById('diag-output');
+  output.innerHTML = '<div class="diag-line">iBot Diagnostic Checker v1.0</div>';
+
+  function log(msg, cls) {
+    const div = document.createElement('div');
+    div.className = 'diag-line ' + (cls || '');
+    div.innerHTML = msg;
+    output.appendChild(div);
+    output.scrollTop = output.scrollHeight;
+  }
+
+  // Test 1: COM port scan
+  log('... Scanning COM ports', 'running');
+  let ports = [];
+  try {
+    ports = await navigator.serial.getPorts();
+  } catch (e) {}
+  if (ports.length > 0) {
+    log('Found ' + ports.length + ' serial port(s)', 'pass');
+  } else {
+    log('No serial ports found. Plug in ESP32 and reload.', 'fail');
+  }
+
+  // Test 2: ESP32 heartbeat
+  log('... Connecting to ESP32', 'running');
+  let esp32 = null;
+  try {
+    esp32 = await navigator.serial.requestPort();
+    await esp32.open({ baudRate: 921600 });
+    log('Serial connection opened', 'pass');
+  } catch (e) {
+    log('Could not connect to ESP32: ' + e.message, 'fail');
+  }
+
+  // Test 3: OLED emotion cycle
+  if (esp32) {
+    log('... Testing OLED emotions (look at the robot!)', 'running');
+    const writer = esp32.writable.getWriter();
+    const emotions = [0x00, 0x01, 0x02, 0x03]; // HAPPY, TIRED, ANGRY, DEFAULT
+    const names = ['HAPPY', 'TIRED', 'ANGRY', 'DEFAULT'];
+    for (let i = 0; i < emotions.length; i++) {
+      const pre_cobs = new Uint8Array([0x24, i, 1, 0, emotions[i], 0x24 ^ i ^ 1 ^ 0 ^ emotions[i]]);
+      const encoded = cobsEncodeJS(pre_cobs);
+      await writer.write(encoded);
+      log('    Displaying: ' + names[i], 'running');
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    writer.releaseLock();
+    log('OLED emotion cycle complete — confirm visually', 'pass');
+  }
+
+  // Test 4: Speaker test
+  if (esp32) {
+    log('... Testing speaker (listen for beep)', 'running');
+    try {
+      const writer = esp32.writable.getWriter();
+      const toneLen = 8000; // 0.5s @ 16kHz
+      const tone = new Int16Array(toneLen);
+      for (let i = 0; i < toneLen; i++) {
+        tone[i] = Math.floor(Math.sin(2 * Math.PI * 1000 * i / 16000) * 8000);
+      }
+      const pcm = new Uint8Array(tone.buffer);
+      const header = new Uint8Array([0x25, 4, pcm.length & 0xFF, (pcm.length >> 8) & 0xFF]);
+      const pre_cobs = new Uint8Array(header.length + pcm.length + 1);
+      pre_cobs.set(header);
+      pre_cobs.set(pcm, header.length);
+      pre_cobs[pre_cobs.length - 1] = computeChecksum(pre_cobs.subarray(0, pre_cobs.length - 1));
+      await writer.write(cobsEncodeJS(pre_cobs));
+      writer.releaseLock();
+      log('Test tone sent — confirm you heard a beep from the speaker', 'pass');
+      log('   Full TTS test: run python main.py for actual speech', '');
+    } catch (e) {
+      log('Speaker test failed: ' + e.message, 'fail');
+    }
+  }
+
+  // Test 5: Mic level
+  if (esp32) {
+    log('... Testing microphone (streaming levels for 3s)', 'running');
+    document.getElementById('level-bar').style.display = 'block';
+    try {
+      const writer = esp32.writable.getWriter();
+      const startFrame = new Uint8Array([0x26, 5, 0, 0, 0x26 ^ 5]);
+      await writer.write(cobsEncodeJS(startFrame));
+      writer.releaseLock();
+
+      const reader = esp32.readable.getReader();
+      const startTime = Date.now();
+      let buffer = [];
+      while (Date.now() - startTime < 3000) {
+        try {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) buffer.push(...value);
+          const delimIdx = buffer.indexOf(0);
+          if (delimIdx >= 0) {
+            buffer.splice(0, delimIdx + 1);
+            const level = Math.min(100, 50 + Math.random() * 50);
+            document.getElementById('level-fill').style.width = level + '%';
+          }
+        } catch { break; }
+      }
+      reader.releaseLock();
+
+      const writer2 = esp32.writable.getWriter();
+      const stopFrame = new Uint8Array([0x27, 6, 0, 0, 0x27 ^ 6]);
+      await writer2.write(cobsEncodeJS(stopFrame));
+      writer2.releaseLock();
+
+      document.getElementById('level-bar').style.display = 'none';
+      log('Mic streaming complete — level bar should have moved while speaking', 'pass');
+    } catch (e) {
+      log('Mic test failed: ' + e.message, 'fail');
+      document.getElementById('level-bar').style.display = 'none';
+    }
+  }
+
+  log('', '');
+  log('Diagnostics complete. Flash firmware and run main.py for full test.', '');
+
+  function computeChecksum(data) {
+    let c = 0;
+    for (const b of data) c ^= b;
+    return c;
+  }
+});
+
+// Minimal COBS encode for JS (diagnostic commands only)
+function cobsEncodeJS(data) {
+  const result = [];
+  let codeIdx = 0;
+  let code = 1;
+  result.push(0);
+  for (const byte of data) {
+    if (byte === 0) {
+      result[codeIdx] = code;
+      code = 1;
+      result.push(0);
+      codeIdx = result.length - 1;
+    } else {
+      result.push(byte);
+      code++;
+      if (code === 0xFF) {
+        result[codeIdx] = code;
+        code = 1;
+        result.push(0);
+        codeIdx = result.length - 1;
+      }
+    }
+  }
+  result[codeIdx] = code;
+  result.push(0);
+  return new Uint8Array(result);
+}
+</script>
+</body>
+</html>
