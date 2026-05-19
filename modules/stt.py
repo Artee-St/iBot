@@ -84,3 +84,16 @@ class SpeechRecognizer:
     def _recognize_google(self, audio) -> str:
         """Google 识别"""
         return self._recognizer.recognize_google(audio, language=self._language)
+
+    def recognize_from_pcm(self, pcm_bytes: bytes, sample_rate: int = 16000,
+                           sample_width: int = 2) -> str:
+        """Convert raw PCM to AudioData, then run STT."""
+        try:
+            audio_data = sr.AudioData(pcm_bytes, sample_rate, sample_width)
+            if self._provider == "azure":
+                return self._recognize_azure(audio_data)
+            else:
+                return self._recognize_google(audio_data)
+        except Exception as e:
+            logger.error(f"PCM recognition error: {e}")
+            return ""
