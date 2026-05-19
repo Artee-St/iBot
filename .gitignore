@@ -3,3 +3,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 config.yaml
+__MACOSX/
+*.zip
+*.EXE
+*.exe
+*.docx
+.DS_Store
+iBot/
+.claude/
+CP210x_*
