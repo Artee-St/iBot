@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 PROMPT_TEMPLATE = """你是桌宠 iBot。用户说一句话后：
 1. 给出友好的回答 reply
-2. 判断你的情绪 emotion（HAPPY, SAD, TIRED, ANGRY, DEFAULT）
+2. 判断你的情绪 emotion（HAPPY, TIRED, ANGRY, DEFAULT）
 
 严格只输出 JSON，不要任何文字解释：
 {{"reply": "这里是回答", "emotion": "这里是情绪"}}

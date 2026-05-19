@@ -14,7 +14,6 @@ class TestValidate:
 class TestNormalize:
     def test_exact_match(self):
         assert normalize("HAPPY") == "HAPPY"
-        assert normalize("SAD") == "SAD"
         assert normalize("DEFAULT") == "DEFAULT"
 
     def test_case_insensitive(self):
@@ -27,9 +26,13 @@ class TestNormalize:
         assert normalize("") == "DEFAULT"
         assert normalize("excited") == "DEFAULT"
 
+    def test_former_sad_returns_default(self):
+        """SAD was removed — should now fall back to DEFAULT"""
+        assert normalize("SAD") == "DEFAULT"
+
 class TestConstants:
     def test_default_reply(self):
         assert DEFAULT_REPLY == "你好！"
 
     def test_valid_emotions_set(self):
-        assert VALID_EMOTIONS == {"HAPPY", "SAD", "TIRED", "ANGRY", "DEFAULT"}
+        assert VALID_EMOTIONS == {"HAPPY", "TIRED", "ANGRY", "DEFAULT"}
