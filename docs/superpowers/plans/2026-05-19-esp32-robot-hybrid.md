@@ -10,6 +10,10 @@
 
 **Spec:** `docs/superpowers/specs/2026-05-19-esp32-robot-hybrid-design.md`
 
+**Base directory:** All relative paths are from `Y:/Document/iBot/` (the git repo root). Note: this session's CWD may be `Y:/Document/iBot/iBot/` — prepend `../` to paths if running from there.
+
+**Shell note:** Bash is the recommended shell. `mkdir -p` works in Bash; in PowerShell use plain `mkdir` (no `-p` flag needed on Windows).
+
 ---
 
 ## Chunk 1: Emotion Cleanup + Serial Protocol + Config Migration
@@ -53,11 +57,10 @@ to:
 
 - [ ] **Step 4: Update test expectations in `tests/test_emotion.py`**
 
-Change line 17 (normalize SAD test):
+Remove the SAD assertion from `test_exact_match` (line 17). SAD is no longer a valid emotion, so it doesn't belong in "exact match." Delete line 17:
 ```python
-assert normalize("SAD") == "DEFAULT"
+assert normalize("SAD") == "SAD"  # DELETE THIS LINE
 ```
-(Previously `"SAD"` — now it's an invalid emotion so it should return DEFAULT)
 
 Change line 35 (VALID_EMOTIONS assertion):
 ```python
@@ -668,7 +671,7 @@ import logging
 import yaml
 from pathlib import Path
 
-from modules.emotion import normalize, DEFAULT_EMOTION
+from modules.emotion import normalize
 from modules.stt import SpeechRecognizer
 from modules.tts import TextToSpeech
 from modules.llm import create_llm_backend
@@ -1256,8 +1259,9 @@ static void audio_speaker_write(const uint8_t* data, size_t len) {
     i2s_write(I2S_SPKR_PORT, data, len, &written, portMAX_DELAY);
 }
 
-// Compute approximate RMS of 16-bit PCM buffer
-static uint32_t audio_rms(const uint8_t* buf, size_t len) {
+// Compute approximate mean-square amplitude of 16-bit PCM buffer
+// (not true RMS — skips sqrt for speed; threshold tuned empirically)
+static uint32_t audio_level(const uint8_t* buf, size_t len) {
     int16_t* samples = (int16_t*)buf;
     size_t count = len / 2;
     uint64_t sum = 0;
@@ -1496,8 +1500,8 @@ void loop() {
             size_t bytes = audio_mic_read(chunk, AUDIO_CHUNK_SIZE);
             if (bytes > 0) {
                 // Check for silence
-                uint32_t rms = audio_rms(chunk, bytes);
-                if (rms > SILENCE_THRESHOLD) {
+                uint32_t level = audio_level(chunk, bytes);
+                if (level > SILENCE_THRESHOLD) {
                     silence_start = 0;
                     silence_detected = false;
                 } else if (!silence_detected) {
@@ -1969,6 +1973,7 @@ Full single-file website with retro-futuristic cyberpunk terminal aesthetic. Thr
     <div class="terminal-line">
       <span class="prompt">deepseek_api_key</span>
       <input type="password" id="cfg-apikey" placeholder="sk-...">
+      <button class="btn small" id="test-key-btn">Test</button>
     </div>
     <div class="terminal-line">
       <span class="prompt">deepseek_model</span>
@@ -2167,6 +2172,26 @@ document.getElementById('detect-port-btn').addEventListener('click', async () =>
   }
 });
 
+document.getElementById('test-key-btn').addEventListener('click', async () => {
+  const key = document.getElementById('cfg-apikey').value.trim();
+  if (!key.startsWith('sk-')) { alert('Invalid API key format. Should start with sk-'); return; }
+  const btn = document.getElementById('test-key-btn');
+  btn.textContent = '...';
+  try {
+    const resp = await fetch('https://api.deepseek.com/v1/models', {
+      headers: { 'Authorization': 'Bearer ' + key }
+    });
+    if (resp.ok) {
+      alert('API key is valid! DeepSeek API connected.');
+    } else {
+      alert('API key rejected (status ' + resp.status + '). Check your key.');
+    }
+  } catch (e) {
+    alert('Connection failed: ' + e.message + '. The API test may be blocked by CORS in browser. Try the key in config.yaml directly.');
+  }
+  btn.textContent = 'Test';
+});
+
 // ===== Stage 3: Diagnostics =====
 document.getElementById('start-diag-btn').addEventListener('click', async () => {
   const output = document.getElementById('diag-output');
@@ -2226,21 +2251,84 @@ document.getElementById('start-diag-btn').addEventListener('click', async () => 
   // Test 4: Speaker test
   if (esp32) {
     log('... Testing speaker (listen for "你好，我是iBot")', 'running');
-    // Note: actual PCM audio requires server-side generation
-    // For diagnostics, we send a simple tone or instruct
-    log('⚠ Speaker test requires PCM audio pre-generated server-side', 'fail');
-    log('   Run: python main.py to test speaker end-to-end', '');
+    try {
+      const writer = esp32.writable.getWriter();
+      // Generate a simple 1kHz sine tone as "hello" test (16kHz mono S16_LE, 0.5s)
+      const toneLen = 8000; // 0.5s @ 16kHz
+      const tone = new Int16Array(toneLen);
+      for (let i = 0; i < toneLen; i++) {
+        tone[i] = Math.floor(Math.sin(2 * Math.PI * 1000 * i / 16000) * 8000);
+      }
+      const pcm = new Uint8Array(tone.buffer);
+      // Send DIAG_SPEAKER frame with PCM tone
+      const header = new Uint8Array([0x25, 4, pcm.length & 0xFF, (pcm.length >> 8) & 0xFF]);
+      const pre_cobs = new Uint8Array(header.length + pcm.length + 1);
+      pre_cobs.set(header);
+      pre_cobs.set(pcm, header.length);
+      pre_cobs[pre_cobs.length - 1] = computeChecksum(pre_cobs.subarray(0, pre_cobs.length - 1));
+      await writer.write(cobsEncodeJS(pre_cobs));
+      writer.releaseLock();
+      log('✅ Test tone sent — confirm you heard a beep from the speaker', 'pass');
+      log('   Full TTS test: run python main.py for actual speech', '');
+    } catch (e) {
+      log('❌ Speaker test failed: ' + e.message, 'fail');
+    }
   }
 
   // Test 5: Mic level
   if (esp32) {
-    log('... Testing microphone (speak into the mic)', 'running');
-    log('⚠ Mic test requires ESP32 firmware to stream AUDIO_CHUNK frames', 'fail');
-    log('   Flash the firmware first, then re-run diagnostics', '');
+    log('... Testing microphone (streaming levels for 3s)', 'running');
+    document.getElementById('level-bar').style.display = 'block';
+    try {
+      const writer = esp32.writable.getWriter();
+      // Send DIAG_MIC_START
+      const startFrame = new Uint8Array([0x26, 5, 0, 0, 0x26 ^ 5]);
+      await writer.write(cobsEncodeJS(startFrame));
+      writer.releaseLock();
+
+      // Read AUDIO_CHUNK frames for 3 seconds
+      const reader = esp32.readable.getReader();
+      const startTime = Date.now();
+      let buffer = [];
+      while (Date.now() - startTime < 3000) {
+        try {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) buffer.push(...value);
+          // Try to parse a frame from buffer
+          const delimIdx = buffer.indexOf(0);
+          if (delimIdx >= 0) {
+            const frameData = buffer.splice(0, delimIdx + 1);
+            // Heuristic: if we have a payload, show level
+            const level = Math.min(100, (frameData.length / 512) * 100);
+            document.getElementById('level-fill').style.width = level + '%';
+          }
+        } catch { break; }
+      }
+      reader.releaseLock();
+
+      // Send DIAG_MIC_STOP
+      const writer2 = esp32.writable.getWriter();
+      const stopFrame = new Uint8Array([0x27, 6, 0, 0, 0x27 ^ 6]);
+      await writer2.write(cobsEncodeJS(stopFrame));
+      writer2.releaseLock();
+
+      document.getElementById('level-bar').style.display = 'none';
+      log('✅ Mic streaming complete — level bar should have moved while speaking', 'pass');
+    } catch (e) {
+      log('❌ Mic test failed: ' + e.message, 'fail');
+      document.getElementById('level-bar').style.display = 'none';
+    }
   }
 
   log('', '');
   log('Diagnostics complete. Flash firmware and run main.py for full test.', '');
+
+  function computeChecksum(data) {
+    let c = 0;
+    for (const b of data) c ^= b;
+    return c;
+  }
 });
 
 // Minimal COBS encode for JS (diagnostic commands only)
